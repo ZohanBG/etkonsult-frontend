@@ -1,47 +1,47 @@
 # etkonsult — Frontend
 
-Next.js 16 frontend за система за управление на застрахователни заявки. Progressive Web App (PWA) с поддръжка за мобилни устройства, real-time нотификации и offline capabilities.
+Next.js 16 frontend for an insurance request management system. Progressive Web App (PWA) with mobile support, real-time notifications and offline capabilities.
 
-## Технологии
+## Tech Stack
 
-| Технология | Версия | Роля |
+| Technology | Version | Role |
 |-----------|--------|------|
 | Next.js | 16 (App Router) | Framework |
 | React | 19 | UI library |
 | TypeScript | 5 | Type safety |
 | Tailwind CSS | 4 | Styling |
-| shadcn/ui | — | UI компоненти |
+| shadcn/ui | — | UI components |
 | Serwist | — | PWA / Service Worker |
 | Socket.IO Client | — | Real-time updates |
 | pnpm | 9 | Package manager |
 
 ---
 
-## Функционалности
+## Features
 
-- **PWA** — Инсталируемо приложение на мобилни и desktop устройства (manifest, service worker, offline кеш)
-- **Push нотификации** — Web Push с VAPID ключове, permission banner
-- **Real-time** — WebSocket (Socket.IO) за live updates на заявки и нотификации
-- **Автентикация** — Login с email верификация, TOTP 2FA, session timeout предупреждение
-- **RBAC** — UI адаптиран спрямо правата на потребителя
-- **Заявки** — Създаване, преглед и обработка на застрахователни заявки
-- **Превозни средства** — Каталог с търсене, филтри, снимки, собственици
-- **Застраховки** — Изтичащи полици, статистики, управление на агенти
-- **Ресурси** — Споделени файлове и линкове с drag-and-drop организация
-- **Одит лог** — Пълна история на действията
-- **Responsive** — Mobile-first дизайн, тествано на телефон и таблет
+- **PWA** — Installable app on mobile and desktop (manifest, service worker, offline cache)
+- **Push notifications** — Web Push with VAPID keys, permission banner
+- **Real-time** — WebSocket (Socket.IO) for live request and notification updates
+- **Authentication** — Login with email verification, TOTP 2FA, session timeout warning
+- **RBAC** — UI adapts based on the current user's permissions
+- **Requests** — Create, view and process insurance requests
+- **Vehicles** — Catalog with search, filters, photos, owners
+- **Insurance** — Expiring policies, statistics, agent management
+- **Resources** — Shared files and links with drag-and-drop organisation
+- **Audit log** — Full action history
+- **Responsive** — Mobile-first design, tested on phone and tablet
 
 ---
 
-## Локално стартиране
+## Local Development
 
-### Изисквания
+### Requirements
 
 - Node.js 22+
 - pnpm 9+
-- Работещ backend (виж [etkonsult-backend](https://github.com/ZohanBG/etkonsult-backend))
+- Running backend (see [etkonsult-backend](https://github.com/ZohanBG/etkonsult-backend))
 
-### Инсталация
+### Installation
 
 ```bash
 pnpm install
@@ -53,20 +53,20 @@ pnpm install
 cp .env.example .env.local
 ```
 
-| Variable | Описание | Default |
-|----------|---------|---------|
+| Variable | Description | Default |
+|----------|-------------|---------|
 | `NEXT_PUBLIC_API_URL` | Backend URL | `http://localhost:3001` |
-| `NEXT_PUBLIC_APP_NAME` | Име на приложението | `etkonsult` |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | VAPID публичен ключ за push нотификации | — |
+| `NEXT_PUBLIC_APP_NAME` | Application name | `etkonsult` |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | VAPID public key for push notifications | — |
 
-### Стартиране
+### Running
 
 ```bash
 # Development (HTTP)
 pnpm dev
 
-# Development (HTTPS) — нужен за PWA тест на телефон
-# Изисква localhost+2.pem и localhost+2-key.pem в root директорията (mkcert)
+# Development (HTTPS) — required for PWA testing on a phone
+# Requires localhost+2.pem and localhost+2-key.pem in the root directory (mkcert)
 node start-https.mjs
 
 # Production build
@@ -74,32 +74,32 @@ pnpm build
 pnpm start
 ```
 
-> За HTTPS локално: инсталирай [mkcert](https://github.com/FiloSottile/mkcert), генерирай сертификати за `localhost 127.0.0.1 192.168.X.X` и ги постави в root директорията.
+> For local HTTPS: install [mkcert](https://github.com/FiloSottile/mkcert), generate certificates for `localhost 127.0.0.1 192.168.X.X` and place them in the root directory.
 
 ---
 
-## Структура
+## Project Structure
 
 ```
 src/
 ├── app/                    # Next.js App Router pages
 │   ├── layout.tsx          # Root layout (metadata, fonts)
 │   ├── page.tsx            # Root redirect
-│   ├── login/              # Login страница
-│   ├── accounts/           # Управление на потребители
-│   ├── roles/              # Управление на роли
-│   ├── requests/           # Заявки (всички / моите / нова)
-│   ├── vehicles/           # Превозни средства
-│   ├── insurance/          # Застраховки (полици / агенти / управление)
-│   ├── resources/          # Ресурси
-│   ├── notifications/      # Нотификации
-│   ├── audit-logs/         # Одит лог
+│   ├── login/              # Login page
+│   ├── accounts/           # User management
+│   ├── roles/              # Role management
+│   ├── requests/           # Requests (all / mine / create)
+│   ├── vehicles/           # Vehicles
+│   ├── insurance/          # Insurance (policies / agents / manage)
+│   ├── resources/          # Resources
+│   ├── notifications/      # Notifications
+│   ├── audit-logs/         # Audit log
 │   ├── error.tsx           # Error boundary
-│   ├── not-found.tsx       # 404 страница
+│   ├── not-found.tsx       # 404 page
 │   └── sw.ts               # Service Worker (Serwist)
 │
-├── components/             # React компоненти
-│   ├── ui/                 # shadcn/ui примитиви
+├── components/             # React components
+│   ├── ui/                 # shadcn/ui primitives
 │   ├── layout/             # AppLayout, Sidebar, Header, ProfileMenu
 │   ├── shared/             # ConfirmDialog, LoadingSpinner, ErrorBoundary
 │   ├── auth/               # EmailVerificationModal, TwoFactorModal, SessionTimeout
@@ -113,47 +113,47 @@ src/
 │   └── pwa/                # PWAInstallPrompt
 │
 ├── lib/
-│   ├── api-client.ts       # HTTP клиент с auth, refresh token, error translation
-│   ├── env.ts              # Env vars с validation
-│   ├── fingerprint.ts      # Device fingerprint за security
+│   ├── api-client.ts       # HTTP client with auth, refresh token, error translation
+│   ├── env.ts              # Env vars with validation
+│   ├── fingerprint.ts      # Device fingerprint for security
 │   ├── socket.ts           # Socket.IO singleton
-│   └── utils.ts            # Помощни функции
+│   └── utils.ts            # Utility functions
 │
 ├── hooks/
-│   ├── usePushSubscription.ts   # Web Push абониране
-│   ├── useNotificationSync.ts   # Real-time нотификации
-│   ├── useRequestEvents.ts      # Socket events за заявки
-│   ├── usePushNavigate.ts       # Navigation при push click
+│   ├── usePushSubscription.ts   # Web Push subscription
+│   ├── useNotificationSync.ts   # Real-time notifications
+│   ├── useRequestEvents.ts      # Socket events for requests
+│   ├── usePushNavigate.ts       # Navigation on push click
 │   └── useSwipe.ts              # Touch swipe gesture
 │
 ├── contexts/
-│   ├── AuthContext.tsx          # Текущ потребител, logout, permissions
-│   └── NotificationContext.tsx  # Нотификации state
+│   ├── AuthContext.tsx          # Current user, logout, permissions
+│   └── NotificationContext.tsx  # Notifications state
 │
-└── types/                  # TypeScript типове (api, auth, request, vehicle, rbac...)
+└── types/                  # TypeScript types (api, auth, request, vehicle, rbac...)
 ```
 
 ---
 
 ## PWA
 
-Приложението е инсталируемо като PWA на мобилни и desktop устройства.
+The app is installable as a PWA on mobile and desktop devices.
 
-**За инсталиране на Android:**
-1. Отвори `https://DOMAIN` в Chrome
-2. Натисни "Инсталирай приложението" (или менюто → "Add to home screen")
+**Installing on Android:**
+1. Open `https://DOMAIN` in Chrome
+2. Tap "Install app" (or menu → "Add to home screen")
 
-**За инсталиране на iOS:**
-1. Отвори в Safari
-2. Share бутон → "Add to Home Screen"
+**Installing on iOS:**
+1. Open in Safari
+2. Share button → "Add to Home Screen"
 
-Service Worker (Serwist) кешира статичните assets и позволява частично offline използване. Push нотификации изискват потребителят да даде разрешение в браузъра. VAPID публичният ключ трябва да съвпада с ключа конфигуриран в backend-а.
+The Service Worker (Serwist) caches static assets and enables partial offline use. Push notifications require the user to grant permission in the browser. The VAPID public key must match the key configured in the backend.
 
 ---
 
 ## API Client
 
-`src/lib/api-client.ts` предоставя типизиран HTTP клиент:
+`src/lib/api-client.ts` provides a typed HTTP client:
 
 ```typescript
 import { apiClient } from '@/lib/api-client';
@@ -170,38 +170,38 @@ await apiClient.patch('/requests/123/status', { status: 'OBRABOTENA' });
 // DELETE
 await apiClient.delete('/users/456');
 
-// File upload (FormData — без Content-Type header)
+// File upload (FormData — no Content-Type header)
 await apiClient.upload('/requests/123/offer', formData);
 ```
 
 **Features:**
-- Автоматично добавя `X-Fingerprint` и `X-CSRF-Token` headers
-- При 401 автоматично опитва refresh на токена и retry на заявката
-- Грешките се превеждат на български преди да се покажат на потребителя
-- 5xx грешки се репортват в audit лога автоматично
+- Automatically attaches `X-Fingerprint` and `X-CSRF-Token` headers
+- On 401 automatically attempts token refresh and retries the request
+- Errors are translated to the user's language before being displayed
+- 5xx errors are automatically reported to the audit log
 
 ---
 
 ## Deployment
 
-Виж [`DEPLOYMENT.md`](../DEPLOYMENT.md) за пълно ръководство.
+See [`DEPLOYMENT.md`](../DEPLOYMENT.md) for the full guide.
 
-Накратко (Cloudflare Pages):
-1. Свържи GitHub repo в Cloudflare Pages
-2. Инсталирай adapter: `pnpm add -D @cloudflare/next-on-pages`
+Quick summary (Cloudflare Pages):
+1. Connect the GitHub repo in Cloudflare Pages
+2. Install adapter: `pnpm add -D @cloudflare/next-on-pages`
 3. Build command: `npx @cloudflare/next-on-pages`
 4. Output directory: `.vercel/output/static`
-5. Env vars в Cloudflare Pages settings:
+5. Env vars in Cloudflare Pages settings:
 
-| Variable | Стойност |
-|----------|---------|
+| Variable | Value |
+|----------|-------|
 | `NEXT_PUBLIC_API_URL` | `https://api.DOMAIN` |
 | `NEXT_PUBLIC_APP_NAME` | `etkonsult` |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | VAPID публичен ключ от backend |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | VAPID public key from backend |
 | `NODE_VERSION` | `22` |
 
 ---
 
-## Лиценз
+## License
 
-Частен проект — всички права запазени.
+Private project — all rights reserved.
