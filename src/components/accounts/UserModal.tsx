@@ -249,8 +249,9 @@ export function UserModal({ open, onClose, onSuccess, user, roles }: UserModalPr
                           <Checkbox
                             id={`role-${role.id}`}
                             checked={selectedRoleIds.includes(role.id)}
-                            onCheckedChange={() => handleRoleToggle(role.id)}
-                            onClick={(e) => e.stopPropagation()}
+                            onCheckedChange={() => {}}
+                            tabIndex={-1}
+                            aria-hidden
                           />
                         </td>
                         <td className="px-3 py-2.5 font-medium text-gray-900">{role.name}</td>
