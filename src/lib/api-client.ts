@@ -3,10 +3,20 @@ import { env } from './env';
 
 const API_URL = env.apiUrl;
 
+// In-memory CSRF token — populated from X-CSRF-Token response header
+let csrfTokenMemory = '';
+
 function getCsrfToken(): string {
+  if (csrfTokenMemory) return csrfTokenMemory;
+  // Fallback: same-origin cookie (works in local dev)
   if (typeof document === 'undefined') return '';
   const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/);
   return match ? decodeURIComponent(match[1]) : '';
+}
+
+function captureCsrfToken(response: Response): void {
+  const token = response.headers.get('x-csrf-token');
+  if (token) csrfTokenMemory = token;
 }
 
 // Fire-and-forget: send a client-side error to the audit log
@@ -165,6 +175,7 @@ async function fetchWithRefresh<T>(
   options: RequestInit,
 ): Promise<T> {
   const response = await fetch(url, options);
+  captureCsrfToken(response);
 
   if (response.status === 401) {
     // Don't retry refresh calls themselves
