@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,6 +23,11 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [nonLatinInput, setNonLatinInput] = useState(false);
+
+  // Initialize CSRF cookie on mount
+  useEffect(() => {
+    apiClient.get('/auth/me').catch(() => {});
+  }, []);
 
   // 2FA modal state
   const [show2FAModal, setShow2FAModal] = useState(false);
