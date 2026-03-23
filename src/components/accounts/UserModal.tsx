@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -246,12 +245,11 @@ export function UserModal({ open, onClose, onSuccess, user, roles }: UserModalPr
                         onClick={() => handleRoleToggle(role.id)}
                       >
                         <td className="px-3 py-2.5 text-center">
-                          <Checkbox
-                            id={`role-${role.id}`}
+                          <input
+                            type="checkbox"
                             checked={selectedRoleIds.includes(role.id)}
-                            onCheckedChange={() => {}}
-                            tabIndex={-1}
-                            aria-hidden
+                            readOnly
+                            className="size-4 rounded border-gray-300 accent-blue-600 pointer-events-none"
                           />
                         </td>
                         <td className="px-3 py-2.5 font-medium text-gray-900">{role.name}</td>
