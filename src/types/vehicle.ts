@@ -17,6 +17,7 @@ export interface VehicleImage {
   mimeType: string;
   size: number;
   uploadedAt: string;
+  rotation: number;
 }
 
 export interface Vehicle {

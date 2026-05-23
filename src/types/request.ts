@@ -43,6 +43,7 @@ export interface RequestImage {
   size: number;
   imageType: 'photo' | 'offer' | 'document';
   uploadedAt: string;
+  rotation: number;
 }
 
 export interface AgentRequest {

@@ -19,6 +19,7 @@ import {
   Settings,
   BookOpen,
   Megaphone,
+  FolderArchive,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -41,6 +42,7 @@ const menuItems: MenuItem[] = [
   { href: '/requests/my', label: 'Моите заявки', icon: Inbox, permission: PERMISSIONS.MENU_MY_REQUESTS },
   { href: '/requests', label: 'Всички заявки', icon: ClipboardList, permission: PERMISSIONS.MENU_ALL_REQUESTS },
   { href: '/insurance', label: 'Падежи', icon: CalendarClock, permission: PERMISSIONS.MENU_INSURANCE },
+  { href: '/client-documents', label: 'Документи на клиенти', icon: FolderArchive, permission: PERMISSIONS.MENU_CLIENT_DOCUMENTS },
   { href: '/insurance/manage', label: 'Управление падежи', icon: Settings, permission: PERMISSIONS.MENU_INSURANCE_MANAGE },
   { href: '/resources', label: 'Ресурси', icon: BookOpen, permission: PERMISSIONS.MENU_RESOURCES },
   { href: '/roles', label: 'Роли', icon: Shield, permission: PERMISSIONS.MENU_ROLES },

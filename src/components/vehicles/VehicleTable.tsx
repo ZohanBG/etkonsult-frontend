@@ -19,15 +19,21 @@ import {
   ChevronRight,
   X,
   Loader2,
+  ExternalLink,
+  Printer,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { env } from '@/lib/env';
 import { useSwipe } from '@/hooks/useSwipe';
+import { openFileInNewWindow, printFile, isPdf } from '@/lib/file-actions';
+import { RotateButtons } from '@/components/shared/RotateButtons';
 
 interface VehicleImage {
   id: string;
   path: string;
   originalName: string;
+  rotation?: number;
+  mimeType?: string;
 }
 
 interface VehicleListItem {
@@ -51,11 +57,12 @@ interface VehicleListItem {
   };
 }
 
-function ZoomableImage({ src, alt }: { src: string; alt: string }) {
+function ZoomableImage({ src, alt, rotation = 0 }: { src: string; alt: string; rotation?: number }) {
   const [zoom, setZoom] = useState(1);
   const [origin, setOrigin] = useState('50% 50%');
   const [hovered, setHovered] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
+  const isRotated90 = rotation % 180 !== 0;
 
   const updateOrigin = (e: React.MouseEvent) => {
     if (!imgRef.current) return;
@@ -77,26 +84,43 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
   };
 
   return (
-    <div className="relative">
+    <div className="relative flex items-center justify-center">
       <div
-        className="overflow-hidden max-w-[85vw] max-h-[80vh] flex items-center justify-center rounded shadow-2xl"
-        style={{ cursor: zoom > 1 ? 'zoom-out' : 'zoom-in' }}
-        onWheel={handleWheel}
-        onMouseMove={updateOrigin}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => { setOrigin('50% 50%'); setHovered(false); }}
-        onClick={handleClick}
+        style={{
+          transform: `rotate(${rotation}deg)`,
+          transformOrigin: '50% 50%',
+          transition: 'transform 0.2s ease',
+        }}
       >
-        <img
-          ref={imgRef}
-          src={src}
-          alt={alt}
-          draggable={false}
-          className="max-w-[85vw] max-h-[80vh] object-contain select-none block"
-          style={{ transform: `scale(${zoom})`, transformOrigin: origin, willChange: 'transform' }}
-        />
+        <div
+          className="overflow-hidden flex items-center justify-center rounded shadow-2xl"
+          style={{
+            maxWidth: isRotated90 ? '80vh' : '85vw',
+            maxHeight: isRotated90 ? '85vw' : '80vh',
+            cursor: zoom > 1 ? 'zoom-out' : 'zoom-in',
+          }}
+          onWheel={handleWheel}
+          onMouseMove={updateOrigin}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => { setOrigin('50% 50%'); setHovered(false); }}
+          onClick={handleClick}
+        >
+          <img
+            ref={imgRef}
+            src={src}
+            alt={alt}
+            draggable={false}
+            className="object-contain select-none block"
+            style={{
+              maxWidth: isRotated90 ? '80vh' : '85vw',
+              maxHeight: isRotated90 ? '85vw' : '80vh',
+              transform: `scale(${zoom})`,
+              transformOrigin: origin,
+              willChange: 'transform',
+            }}
+          />
+        </div>
       </div>
-
     </div>
   );
 }
@@ -127,6 +151,25 @@ export function VehicleTable({
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryTitle, setGalleryTitle] = useState('');
   const [galleryLoading, setGalleryLoading] = useState(false);
+  const [rotateBusy, setRotateBusy] = useState(false);
+
+  const handleRotate = async (delta: -90 | 90) => {
+    const current = galleryImages[galleryIndex];
+    if (!current) return;
+    const previousRotation = current.rotation ?? 0;
+    const next = ((previousRotation + delta) % 360 + 360) % 360;
+    // Optimistic update
+    setGalleryImages((imgs) => imgs.map((img, i) => (i === galleryIndex ? { ...img, rotation: next } : img)));
+    setRotateBusy(true);
+    try {
+      await apiClient.patch(`/uploads/images/${current.id}/rotation`, { rotation: next });
+    } catch {
+      // Revert on failure
+      setGalleryImages((imgs) => imgs.map((img, i) => (i === galleryIndex ? { ...img, rotation: previousRotation } : img)));
+    } finally {
+      setRotateBusy(false);
+    }
+  };
 
   const handleOpenGallery = async (vehicle: VehicleListItem) => {
     if (vehicle._count.images === 0) return;
@@ -307,13 +350,48 @@ export function VehicleTable({
         >
           {/* Header */}
           <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-6 py-4 z-10">
-            <div className="text-white">
-              <span className="font-semibold">{galleryTitle}</span>
+            <div className="flex items-center gap-2 min-w-0" onClick={(e) => e.stopPropagation()}>
               {galleryImages.length > 0 && (
-                <span className="text-white/60 ml-3 text-sm">
-                  {galleryIndex + 1} / {galleryImages.length}
-                </span>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openFileInNewWindow(
+                      `${API_URL}/uploads/${galleryImages[galleryIndex].path}`,
+                      galleryImages[galleryIndex].rotation ?? 0,
+                      galleryImages[galleryIndex].mimeType,
+                    )}
+                    title="Отвори в нов прозорец"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors shrink-0"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Нов прозорец</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => printFile(
+                      `${API_URL}/uploads/${galleryImages[galleryIndex].path}`,
+                      galleryImages[galleryIndex].rotation ?? 0,
+                      galleryImages[galleryIndex].mimeType,
+                    )}
+                    title="Печат"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors shrink-0"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Печат</span>
+                  </button>
+                  {!isPdf(galleryImages[galleryIndex].path, galleryImages[galleryIndex].mimeType) && (
+                    <RotateButtons onRotate={handleRotate} busy={rotateBusy} />
+                  )}
+                </>
               )}
+              <div className="text-white ml-2 min-w-0 truncate">
+                <span className="font-semibold">{galleryTitle}</span>
+                {galleryImages.length > 0 && (
+                  <span className="text-white/60 ml-3 text-sm">
+                    {galleryIndex + 1} / {galleryImages.length}
+                  </span>
+                )}
+              </div>
             </div>
             <Button variant="ghost" size="sm" className="text-white hover:bg-white/20" onClick={() => setGalleryOpen(false)}>
               <X className="h-5 w-5" />
@@ -325,11 +403,21 @@ export function VehicleTable({
             <Loader2 className="h-10 w-10 animate-spin text-white" />
           ) : galleryImages.length > 0 ? (
             <>
-              {/* Main image — scroll wheel to zoom, hover position controls origin */}
-              <ZoomableImage
-                src={`${API_URL}/uploads/${galleryImages[galleryIndex].path}`}
-                alt={galleryImages[galleryIndex].originalName}
-              />
+              {/* Main content — iframe for PDFs, ZoomableImage for everything else */}
+              {isPdf(galleryImages[galleryIndex].path) ? (
+                <iframe
+                  src={`${API_URL}/uploads/${galleryImages[galleryIndex].path}`}
+                  title={galleryImages[galleryIndex].originalName}
+                  className="w-[90vw] h-[85vh] bg-white rounded shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                />
+              ) : (
+                <ZoomableImage
+                  src={`${API_URL}/uploads/${galleryImages[galleryIndex].path}`}
+                  alt={galleryImages[galleryIndex].originalName}
+                  rotation={galleryImages[galleryIndex].rotation ?? 0}
+                />
+              )}
 
               {/* Navigation arrows */}
               {galleryImages.length > 1 && (

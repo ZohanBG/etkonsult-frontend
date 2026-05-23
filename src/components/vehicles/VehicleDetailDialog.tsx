@@ -30,7 +30,11 @@ import {
   ChevronRight,
   Maximize2,
   ClipboardPaste,
+  ExternalLink,
+  Printer,
 } from 'lucide-react';
+import { openFileInNewWindow, printFile, isPdf } from '@/lib/file-actions';
+import { RotateButtons } from '@/components/shared/RotateButtons';
 import { cn } from '@/lib/utils';
 import { useSwipe } from '@/hooks/useSwipe';
 import { Vehicle } from '@/types/vehicle';
@@ -98,11 +102,12 @@ interface EditDataType {
   ownerEmail: string;
 }
 
-function ZoomableImage({ src, alt }: { src: string; alt: string }) {
+function ZoomableImage({ src, alt, rotation = 0 }: { src: string; alt: string; rotation?: number }) {
   const [zoom, setZoom] = useState(1);
   const [origin, setOrigin] = useState('50% 50%');
   const [hovered, setHovered] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
+  const isRotated90 = rotation % 180 !== 0;
 
   const updateOrigin = (e: React.MouseEvent) => {
     if (!imgRef.current) return;
@@ -124,26 +129,44 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
   };
 
   return (
-    <div className="relative">
+    <div className="relative flex items-center justify-center">
+      {/* Outer: rotation, around its center; layout takes rotated dimensions */}
       <div
-        className="overflow-hidden max-w-[85vw] max-h-[80vh] flex items-center justify-center rounded shadow-2xl"
-        style={{ cursor: zoom > 1 ? 'zoom-out' : 'zoom-in' }}
-        onWheel={handleWheel}
-        onMouseMove={updateOrigin}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => { setOrigin('50% 50%'); setHovered(false); }}
-        onClick={handleClick}
+        style={{
+          transform: `rotate(${rotation}deg)`,
+          transformOrigin: '50% 50%',
+          transition: 'transform 0.2s ease',
+        }}
       >
-        <img
-          ref={imgRef}
-          src={src}
-          alt={alt}
-          draggable={false}
-          className="max-w-[85vw] max-h-[80vh] object-contain select-none block"
-          style={{ transform: `scale(${zoom})`, transformOrigin: origin, willChange: 'transform' }}
-        />
+        <div
+          className="overflow-hidden flex items-center justify-center rounded shadow-2xl"
+          style={{
+            maxWidth: isRotated90 ? '80vh' : '85vw',
+            maxHeight: isRotated90 ? '85vw' : '80vh',
+            cursor: zoom > 1 ? 'zoom-out' : 'zoom-in',
+          }}
+          onWheel={handleWheel}
+          onMouseMove={updateOrigin}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => { setOrigin('50% 50%'); setHovered(false); }}
+          onClick={handleClick}
+        >
+          <img
+            ref={imgRef}
+            src={src}
+            alt={alt}
+            draggable={false}
+            className="object-contain select-none block"
+            style={{
+              maxWidth: isRotated90 ? '80vh' : '85vw',
+              maxHeight: isRotated90 ? '85vw' : '80vh',
+              transform: `scale(${zoom})`,
+              transformOrigin: origin,
+              willChange: 'transform',
+            }}
+          />
+        </div>
       </div>
-
     </div>
   );
 }
@@ -175,7 +198,28 @@ export function VehicleDetailDialog({
   const [isUploading, setIsUploading] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [rotateBusy, setRotateBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleRotateImage = async (delta: -90 | 90) => {
+    const current = vehicle?.images?.[lightboxIndex];
+    if (!current) return;
+    const previousRotation = current.rotation ?? 0;
+    const next = ((previousRotation + delta) % 360 + 360) % 360;
+    setVehicle((v) => v && v.images
+      ? { ...v, images: v.images.map((img, i) => (i === lightboxIndex ? { ...img, rotation: next } : img)) }
+      : v);
+    setRotateBusy(true);
+    try {
+      await apiClient.patch(`/uploads/images/${current.id}/rotation`, { rotation: next });
+    } catch {
+      setVehicle((v) => v && v.images
+        ? { ...v, images: v.images.map((img, i) => (i === lightboxIndex ? { ...img, rotation: previousRotation } : img)) }
+        : v);
+    } finally {
+      setRotateBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (vehicleId && open) {
@@ -804,22 +848,63 @@ export function VehicleDetailDialog({
         >
           {/* Header */}
           <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-6 py-4 z-10">
-            <div className="text-white">
-              <span className="font-semibold">{vehicle?.registrationNumber}</span>
-              <span className="text-white/60 ml-3 text-sm">
-                {lightboxIndex + 1} / {images.length}
-              </span>
+            <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => openFileInNewWindow(
+                  getImageUrl(images[lightboxIndex].path),
+                  images[lightboxIndex].rotation ?? 0,
+                  images[lightboxIndex].mimeType,
+                )}
+                title="Отвори в нов прозорец"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Нов прозорец</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => printFile(
+                  getImageUrl(images[lightboxIndex].path),
+                  images[lightboxIndex].rotation ?? 0,
+                  images[lightboxIndex].mimeType,
+                )}
+                title="Печат"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Печат</span>
+              </button>
+              {!isPdf(images[lightboxIndex].path, images[lightboxIndex].mimeType) && (
+                <RotateButtons onRotate={handleRotateImage} busy={rotateBusy} />
+              )}
+              <div className="text-white ml-2">
+                <span className="font-semibold">{vehicle?.registrationNumber}</span>
+                <span className="text-white/60 ml-3 text-sm">
+                  {lightboxIndex + 1} / {images.length}
+                </span>
+              </div>
             </div>
             <Button variant="ghost" size="sm" className="text-white hover:bg-white/20" onClick={closeLightbox}>
               <X className="h-5 w-5" />
             </Button>
           </div>
 
-          {/* Main image — scroll wheel to zoom, hover position controls origin */}
-          <ZoomableImage
-            src={getImageUrl(images[lightboxIndex].path)}
-            alt={`${vehicle?.registrationNumber} ${lightboxIndex + 1}`}
-          />
+          {/* Main content — iframe for PDFs, ZoomableImage for images */}
+          {isPdf(images[lightboxIndex].path, images[lightboxIndex].mimeType) ? (
+            <iframe
+              src={getImageUrl(images[lightboxIndex].path)}
+              title={images[lightboxIndex].originalName}
+              className="w-[90vw] h-[85vh] bg-white rounded shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <ZoomableImage
+              src={getImageUrl(images[lightboxIndex].path)}
+              alt={`${vehicle?.registrationNumber} ${lightboxIndex + 1}`}
+              rotation={images[lightboxIndex].rotation ?? 0}
+            />
+          )}
 
           {/* Navigation arrows */}
           {images.length > 1 && (

@@ -29,6 +29,8 @@ import {
   ChevronUp,
   FilePlus,
   Info,
+  Settings,
+  Star,
 } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -39,11 +41,20 @@ import { InsuranceHistoryDialog } from '@/components/insurance/InsuranceHistoryD
 import { VehicleDetailDialog } from '@/components/vehicles/VehicleDetailDialog';
 import { VehicleQuickInsertDialog } from '@/components/insurance/VehicleQuickInsertDialog';
 import { CreateRequestDialog } from '@/components/insurance/CreateRequestDialog';
+import { VehicleDocumentDialog } from '@/components/insurance/VehicleDocumentDialog';
+import { FavouriteAgentsDialog } from '@/components/insurance/FavouriteAgentsDialog';
 import { Pagination } from '@/components/ui/pagination';
 import { useAuth } from '@/contexts/AuthContext';
 import { PERMISSIONS } from '@/types/rbac';
 
 // =================== Types ===================
+
+export interface VehicleDocSnapshot {
+  id: string | null;
+  validFrom: string | null;
+  validTo: string | null;
+  status: 'expired' | 'recently_expired' | 'expiring_soon' | 'active' | 'unknown';
+}
 
 interface ExpiryItem {
   registrationNumber: string;
@@ -56,7 +67,11 @@ interface ExpiryItem {
   status: 'expired' | 'recently_expired' | 'expiring_soon' | 'active' | 'unknown';
   vehicleId: string | null;
   installmentHint: string | null;
+  gtp: VehicleDocSnapshot | null;
+  vignette: VehicleDocSnapshot | null;
 }
+
+export type DocType = 'INSURANCE' | 'GTP' | 'VIGNETTE';
 
 interface ExpiryListResponse {
   data: ExpiryItem[];
@@ -202,6 +217,29 @@ export default function InsurancePage() {
   const [policyNumberFilter, setPolicyNumberFilter] = useState('');
   const [ownerNameFilter, setOwnerNameFilter] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [docType, setDocType] = useState<DocType>('INSURANCE');
+
+  // Vehicle-document edit dialog state
+  const [editDocKind, setEditDocKind] = useState<'GTP' | 'VIGNETTE' | null>(null);
+  const [editDocReg, setEditDocReg] = useState<string>('');
+  const canManageVehicleDocs = hasPermission(PERMISSIONS.VEHICLE_DOCUMENTS_MANAGE);
+
+  // Favourite agents — stored in localStorage per device
+  const FAV_STORAGE_KEY = 'insurance_favourite_agents';
+  const [favouriteAgents, setFavouriteAgents] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(FAV_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch { return []; }
+  });
+  const [favouritesActive, setFavouritesActive] = useState(false);
+  const [favouritesDialogOpen, setFavouritesDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try { localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(favouriteAgents)); } catch { /* ignore */ }
+  }, [favouriteAgents]);
 
   // Active-request map: regNumber → { status, createdAt } (non-cancelled only)
   const [requestStatusMap, setRequestStatusMap] = useState<Record<string, { status: string; createdAt: string }>>({});
@@ -257,8 +295,9 @@ export default function InsurancePage() {
     currentRegNumber: string = '',
     currentPolicyNumber: string = '',
     currentOwnerName: string = '',
+    options: { silent?: boolean } = {},
   ) => {
-    setIsLoading(true);
+    if (!options.silent) setIsLoading(true);
     setError(null);
     try {
       const fingerprint = await getFingerprint();
@@ -273,10 +312,29 @@ export default function InsurancePage() {
       if (currentRegNumber.trim()) params.registrationNumber = currentRegNumber.trim();
       if (currentPolicyNumber.trim()) params.policyNumber = currentPolicyNumber.trim();
       if (currentOwnerName.trim()) params.ownerName = currentOwnerName.trim();
+      if (docType !== 'INSURANCE') params.docType = docType;
+
+      // Favourites filter — only attach when there are actually any favourites.
+      // If the toggle is on but the list is empty, short-circuit on the frontend.
+      if (favouritesActive) {
+        if (favouriteAgents.length === 0) {
+          setRequestStatusMap({});
+          setItems([]);
+          setTotal(0);
+          setTotalPages(1);
+          setStats({ total: 0, expired: 0, recentlyExpired: 0, expiringSoon: 0, active: 0, unknown: 0 });
+          if (!options.silent) setIsLoading(false);
+          return;
+        }
+        params.agentNames = favouriteAgents.join(',');
+      }
+
+      const statsParams: Record<string, string> = {};
+      if (docType !== 'INSURANCE') statsParams.docType = docType;
 
       const [listResponse, statsResponse] = await Promise.all([
         apiClient.get<ExpiryListResponse>(`${basePath}/expiries`, { params, headers }),
-        apiClient.get<ExpiryStats>(`${basePath}/stats`, { headers }),
+        apiClient.get<ExpiryStats>(`${basePath}/stats`, { params: statsParams, headers }),
       ]);
 
       // Fetch active-request map for all reg numbers on this page.
@@ -302,14 +360,14 @@ export default function InsurancePage() {
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Грешка при зареждане на данните');
     } finally {
-      setIsLoading(false);
+      if (!options.silent) setIsLoading(false);
     }
-  }, [getBasePath]);
+  }, [getBasePath, docType, favouritesActive, favouriteAgents]);
 
   useEffect(() => {
     if (!agentsLoaded) return;
-    loadData(statusFilter, search, page, companyFilter, agentNameFilter);
-  }, [agentsLoaded, selectedAgentId]); // eslint-disable-line react-hooks/exhaustive-deps
+    loadData(statusFilter, search, page, companyFilter, agentNameFilter, regNumberFilter, policyNumberFilter, ownerNameFilter);
+  }, [agentsLoaded, selectedAgentId, docType, favouritesActive, favouriteAgents]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -377,14 +435,86 @@ export default function InsurancePage() {
   // Always show agent column for admin/staff (not for agents)
   const showAgentColumn = !isAgentOnly;
 
+  const handleDocTypeChange = (next: DocType) => {
+    if (next === docType) return;
+    setPage(1);
+    setStatusFilter('expiring_soon');
+    setDocType(next);
+  };
+
+  const docTypeOptions: { value: DocType; label: string }[] = [
+    { value: 'INSURANCE', label: 'Застраховка' },
+    { value: 'GTP', label: 'ГТП' },
+    { value: 'VIGNETTE', label: 'Винетка' },
+  ];
+
   return (
     <div className="p-6 overflow-auto h-full space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Падежи</h1>
-        <p className="text-gray-500 mt-1">
-          {isAgentOnly ? 'Моите застрахователни падежи' : 'Преглед на застрахователни падежи'}
-        </p>
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Падежи</h1>
+          <p className="text-gray-500 mt-1">
+            {isAgentOnly ? 'Моите застрахователни падежи' : 'Преглед на застрахователни падежи'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {!isAgentOnly && (
+            <>
+              <button
+                type="button"
+                onClick={() => { setPage(1); setFavouritesActive((v) => !v); }}
+                title={favouritesActive ? 'Изключи филтъра' : 'Покажи само любими агенти'}
+                className={cn(
+                  'h-10 inline-flex items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors',
+                  favouritesActive
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 shadow-sm'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+                )}
+              >
+                <Star className={cn('h-4 w-4', favouritesActive && 'fill-amber-500 text-amber-500')} />
+                Любими
+                {favouriteAgents.length > 0 && (
+                  <span className={cn(
+                    'inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full text-[10px] font-bold px-1',
+                    favouritesActive ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-600',
+                  )}>
+                    {favouriteAgents.length}
+                  </span>
+                )}
+              </button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFavouritesDialogOpen(true)}
+                className="h-10"
+                title="Редактирай любими агенти"
+              >
+                <Settings className="h-4 w-4 mr-1.5" />
+                Редактирай
+              </Button>
+            </>
+          )}
+          {!isAgentOnly && (
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white shadow-sm p-1">
+              {docTypeOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => handleDocTypeChange(opt.value)}
+                  className={cn(
+                    'px-4 py-1.5 text-sm font-medium rounded-md transition-colors',
+                    docType === opt.value
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -570,8 +700,16 @@ export default function InsurancePage() {
             ) : (
               <>
                 <CalendarClock className="h-10 w-10 mx-auto mb-3 text-gray-400" />
-                <p className="text-lg font-medium text-gray-700 mb-1">Няма намерени полици</p>
-                <p className="text-sm">Проверете филтрите или добавете таблици от &quot;Управление падежи&quot;.</p>
+                <p className="text-lg font-medium text-gray-700 mb-1">
+                  {docType === 'GTP' ? 'Няма намерени ГТП записи'
+                    : docType === 'VIGNETTE' ? 'Няма намерени винетки'
+                    : 'Няма намерени полици'}
+                </p>
+                <p className="text-sm">
+                  {docType === 'INSURANCE'
+                    ? 'Проверете филтрите или добавете таблици от "Управление падежи".'
+                    : 'Проверете филтрите или добавете записи от "Управление" в колоната с действия.'}
+                </p>
               </>
             )}
           </CardContent>
@@ -581,7 +719,7 @@ export default function InsurancePage() {
           <Card>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
-                <Table>
+                <Table className="[&_th]:!text-xs [&_th]:h-8 [&_th]:px-1.5 [&_td]:!text-xs [&_td]:px-1.5 [&_td]:py-1.5">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Рег. номер</TableHead>
@@ -590,6 +728,8 @@ export default function InsurancePage() {
                       <TableHead>Компания</TableHead>
                       <TableHead>Създадена</TableHead>
                       <TableHead>Падеж</TableHead>
+                      <TableHead>ГТП</TableHead>
+                      <TableHead>Винетка</TableHead>
                       <TableHead className="text-center">Вноска</TableHead>
                       {showAgentColumn && <TableHead>Агент</TableHead>}
                       <TableHead className="text-center">МПС</TableHead>
@@ -610,6 +750,24 @@ export default function InsurancePage() {
                         <TableCell className="text-sm">{item.company || '—'}</TableCell>
                         <TableCell className="text-sm">{formatDate(item.startDate)}</TableCell>
                         <TableCell className="text-sm">{formatDate(item.expiryDate)}</TableCell>
+                        <TableCell className="text-sm">
+                          {item.gtp?.validTo ? (
+                            <span className={cn(
+                              docType === 'GTP' && 'font-semibold',
+                            )}>{formatDate(item.gtp.validTo)}</span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {item.vignette?.validTo ? (
+                            <span className={cn(
+                              docType === 'VIGNETTE' && 'font-semibold',
+                            )}>{formatDate(item.vignette.validTo)}</span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </TableCell>
                         <TableCell className="text-center">
                           {item.installmentHint ? (
                             <span
@@ -689,6 +847,56 @@ export default function InsurancePage() {
                                 История
                               </Button>
                             )}
+                            {canManageVehicleDocs && (
+                              <Popover>
+                                <PopoverTrigger asChild>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 text-xs border-slate-200 text-slate-700 hover:bg-slate-50"
+                                    title="Управление на ГТП / Винетка"
+                                  >
+                                    <Settings className="h-3.5 w-3.5 mr-1" />
+                                    Управление
+                                    <ChevronDown className="h-3 w-3 ml-1" />
+                                  </Button>
+                                </PopoverTrigger>
+                                <PopoverContent align="end" className="w-64 p-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditDocKind('GTP');
+                                      setEditDocReg(item.registrationNumber);
+                                    }}
+                                    className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm hover:bg-emerald-50 transition-colors text-left"
+                                  >
+                                    <span className="flex items-center gap-2">
+                                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                      <span className="font-medium text-slate-800">ГТП</span>
+                                    </span>
+                                    <span className="text-xs text-slate-500">
+                                      {item.gtp?.validTo ? formatDate(item.gtp.validTo) : 'Няма'}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditDocKind('VIGNETTE');
+                                      setEditDocReg(item.registrationNumber);
+                                    }}
+                                    className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm hover:bg-amber-50 transition-colors text-left"
+                                  >
+                                    <span className="flex items-center gap-2">
+                                      <span className="h-2 w-2 rounded-full bg-amber-500" />
+                                      <span className="font-medium text-slate-800">Винетка</span>
+                                    </span>
+                                    <span className="text-xs text-slate-500">
+                                      {item.vignette?.validTo ? formatDate(item.vignette.validTo) : 'Няма'}
+                                    </span>
+                                  </button>
+                                </PopoverContent>
+                              </Popover>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -710,7 +918,7 @@ export default function InsurancePage() {
         onOpenChange={setInsertDialogOpen}
         registrationNumber={insertRegNumber}
         ownerName={insertOwnerName}
-        onCreated={() => loadData(statusFilter, search, page, companyFilter, agentNameFilter, regNumberFilter, policyNumberFilter, ownerNameFilter)}
+        onCreated={() => loadData(statusFilter, search, page, companyFilter, agentNameFilter, regNumberFilter, policyNumberFilter, ownerNameFilter, { silent: true })}
       />
       <CreateRequestDialog
         open={createRequestOpen}
@@ -722,6 +930,21 @@ export default function InsurancePage() {
           }));
         }}
         item={createRequestItem}
+      />
+      {editDocKind && (
+        <VehicleDocumentDialog
+          open={editDocKind !== null}
+          onOpenChange={(o) => { if (!o) setEditDocKind(null); }}
+          kind={editDocKind}
+          registrationNumber={editDocReg}
+          onSaved={() => loadData(statusFilter, search, page, companyFilter, agentNameFilter, regNumberFilter, policyNumberFilter, ownerNameFilter, { silent: true })}
+        />
+      )}
+      <FavouriteAgentsDialog
+        open={favouritesDialogOpen}
+        onOpenChange={setFavouritesDialogOpen}
+        favourites={favouriteAgents}
+        onChange={setFavouriteAgents}
       />
     </div>
   );

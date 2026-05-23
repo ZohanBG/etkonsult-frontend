@@ -93,6 +93,10 @@ export const PERMISSIONS = {
   RESOURCE_MANAGE: 'resource:manage',
   MENU_RESOURCES: 'menu:resources',
   MENU_NOTIFICATIONS: 'menu:notifications',
+  CLIENT_DOCUMENTS_READ: 'client_documents:read',
+  CLIENT_DOCUMENTS_MANAGE: 'client_documents:manage',
+  MENU_CLIENT_DOCUMENTS: 'menu:client_documents',
+  VEHICLE_DOCUMENTS_MANAGE: 'vehicle_documents:manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

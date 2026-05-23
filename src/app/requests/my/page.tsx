@@ -32,7 +32,11 @@ import {
   Maximize2,
   Trash2,
   Car,
+  ExternalLink,
+  Printer,
 } from 'lucide-react';
+import { openFileInNewWindow, printFile, isPdf } from '@/lib/file-actions';
+import { RotateButtons } from '@/components/shared/RotateButtons';
 import type {
   AgentRequest,
   RequestsResponse,
@@ -574,11 +578,12 @@ function CreateVehicleFromRequestButton({
 
 // ── Zoomable image (hover-to-zoom, mouse wheel controls level) ────────────────
 
-function ZoomableImage({ src, alt }: { src: string; alt: string }) {
+function ZoomableImage({ src, alt, rotation = 0 }: { src: string; alt: string; rotation?: number }) {
   const [zoom, setZoom] = useState(1);
   const imgRef = React.useRef<HTMLImageElement>(null);
   const [origin, setOrigin] = useState('50% 50%');
   const [hovered, setHovered] = useState(false);
+  const isRotated90 = rotation % 180 !== 0;
 
   const updateOrigin = (e: React.MouseEvent) => {
     if (!imgRef.current) return;
@@ -600,40 +605,77 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
   };
 
   return (
-    <div className="relative">
+    <div className="relative flex items-center justify-center">
       <div
-        className="overflow-hidden max-w-[85vw] max-h-[80vh] flex items-center justify-center rounded shadow-2xl"
-        style={{ cursor: zoom > 1 ? 'zoom-out' : 'zoom-in' }}
-        onWheel={handleWheel}
-        onMouseMove={updateOrigin}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => { setOrigin('50% 50%'); setHovered(false); }}
-        onClick={handleClick}
+        style={{
+          transform: `rotate(${rotation}deg)`,
+          transformOrigin: '50% 50%',
+          transition: 'transform 0.2s ease',
+        }}
       >
-        <img
-          ref={imgRef}
-          src={src}
-          alt={alt}
-          draggable={false}
-          className="max-w-[85vw] max-h-[80vh] object-contain select-none block"
-          style={{ transform: `scale(${zoom})`, transformOrigin: origin, willChange: 'transform' }}
-        />
+        <div
+          className="overflow-hidden flex items-center justify-center rounded shadow-2xl"
+          style={{
+            maxWidth: isRotated90 ? '80vh' : '85vw',
+            maxHeight: isRotated90 ? '85vw' : '80vh',
+            cursor: zoom > 1 ? 'zoom-out' : 'zoom-in',
+          }}
+          onWheel={handleWheel}
+          onMouseMove={updateOrigin}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => { setOrigin('50% 50%'); setHovered(false); }}
+          onClick={handleClick}
+        >
+          <img
+            ref={imgRef}
+            src={src}
+            alt={alt}
+            draggable={false}
+            className="object-contain select-none block"
+            style={{
+              maxWidth: isRotated90 ? '80vh' : '85vw',
+              maxHeight: isRotated90 ? '85vw' : '80vh',
+              transform: `scale(${zoom})`,
+              transformOrigin: origin,
+              willChange: 'transform',
+            }}
+          />
+        </div>
       </div>
-
     </div>
   );
 }
 
 // ── Row gallery (thumbnails + lightbox for table rows) ────────────────────────
 
-export function RowGallery({ images }: { images: RequestImage[] }) {
+export function RowGallery({ images: initialImages }: { images: RequestImage[] }) {
   const [open, setOpen] = useState(false);
   const [idx, setIdx] = useState(0);
+  const [images, setImages] = useState(initialImages);
+  const [rotateBusy, setRotateBusy] = useState(false);
+
+  useEffect(() => { setImages(initialImages); }, [initialImages]);
 
   const closeGallery = () => setOpen(false);
   const goPrev = useCallback(() => setIdx((i) => (i - 1 + images.length) % images.length), [images.length]);
   const goNext = useCallback(() => setIdx((i) => (i + 1) % images.length), [images.length]);
   const swipe = useSwipe(goNext, goPrev);
+
+  const handleRotate = async (delta: -90 | 90) => {
+    const current = images[idx];
+    if (!current) return;
+    const previousRotation = current.rotation ?? 0;
+    const next = ((previousRotation + delta) % 360 + 360) % 360;
+    setImages((arr) => arr.map((img, i) => (i === idx ? { ...img, rotation: next } : img)));
+    setRotateBusy(true);
+    try {
+      await apiClient.patch(`/requests/images/${current.id}/rotation`, { rotation: next });
+    } catch {
+      setImages((arr) => arr.map((img, i) => (i === idx ? { ...img, rotation: previousRotation } : img)));
+    } finally {
+      setRotateBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -682,15 +724,56 @@ export function RowGallery({ images }: { images: RequestImage[] }) {
           {...swipe}
         >
           <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/60 to-transparent z-10">
-            <span className="text-white/80 text-sm font-medium">{idx + 1} / {images.length}</span>
+            <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => openFileInNewWindow(
+                  `${API_URL}/uploads/${images[idx].path}`,
+                  images[idx].rotation ?? 0,
+                  images[idx].mimeType,
+                )}
+                title="Отвори в нов прозорец"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Нов прозорец</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => printFile(
+                  `${API_URL}/uploads/${images[idx].path}`,
+                  images[idx].rotation ?? 0,
+                  images[idx].mimeType,
+                )}
+                title="Печат"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Печат</span>
+              </button>
+              {!isPdf(images[idx].path, images[idx].mimeType) && (
+                <RotateButtons onRotate={handleRotate} busy={rotateBusy} />
+              )}
+              <span className="text-white/80 text-sm font-medium ml-2">{idx + 1} / {images.length}</span>
+            </div>
             <button type="button" onClick={closeGallery} className="text-white/80 hover:text-white">
               <X className="h-5 w-5" />
             </button>
           </div>
-          <ZoomableImage
-            src={`${API_URL}/uploads/${images[idx].path}`}
-            alt={images[idx].originalName}
-          />
+          {isPdf(images[idx].path, images[idx].mimeType) ? (
+            <iframe
+              src={`${API_URL}/uploads/${images[idx].path}`}
+              title={images[idx].originalName}
+              className="w-[90vw] h-[85vh] bg-white rounded shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <ZoomableImage
+              src={`${API_URL}/uploads/${images[idx].path}`}
+              alt={images[idx].originalName}
+              rotation={images[idx].rotation ?? 0}
+            />
+          )}
           {images.length > 1 && (
             <>
               <button type="button" onClick={(e) => { e.stopPropagation(); goPrev(); }}
@@ -723,14 +806,34 @@ export function RowGallery({ images }: { images: RequestImage[] }) {
 
 // ── Document row gallery (same as RowGallery but with print button) ──────────
 
-export function DocRowGallery({ images }: { images: RequestImage[] }) {
+export function DocRowGallery({ images: initialImages }: { images: RequestImage[] }) {
   const [open, setOpen] = useState(false);
   const [idx, setIdx] = useState(0);
+  const [images, setImages] = useState(initialImages);
+  const [rotateBusy, setRotateBusy] = useState(false);
+
+  useEffect(() => { setImages(initialImages); }, [initialImages]);
 
   const closeGallery = () => setOpen(false);
   const goPrev = useCallback(() => setIdx((i) => (i - 1 + images.length) % images.length), [images.length]);
   const goNext = useCallback(() => setIdx((i) => (i + 1) % images.length), [images.length]);
   const swipe = useSwipe(goNext, goPrev);
+
+  const handleRotate = async (delta: -90 | 90) => {
+    const current = images[idx];
+    if (!current) return;
+    const previousRotation = current.rotation ?? 0;
+    const next = ((previousRotation + delta) % 360 + 360) % 360;
+    setImages((arr) => arr.map((img, i) => (i === idx ? { ...img, rotation: next } : img)));
+    setRotateBusy(true);
+    try {
+      await apiClient.patch(`/requests/images/${current.id}/rotation`, { rotation: next });
+    } catch {
+      setImages((arr) => arr.map((img, i) => (i === idx ? { ...img, rotation: previousRotation } : img)));
+    } finally {
+      setRotateBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -744,23 +847,6 @@ export function DocRowGallery({ images }: { images: RequestImage[] }) {
   }, [open, goPrev, goNext]);
 
   if (images.length === 0) return <span className="text-xs text-slate-300">-</span>;
-
-  const printCurrent = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const img = images[idx];
-    const url = `${API_URL}/uploads/${img.path}`;
-    const res = await fetch(url, { credentials: 'include' });
-    const blob = await res.blob();
-    const blobUrl = URL.createObjectURL(blob);
-    const iframe = document.createElement('iframe');
-    iframe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;border:none;visibility:hidden;';
-    iframe.src = blobUrl;
-    document.body.appendChild(iframe);
-    iframe.onload = () => {
-      iframe.contentWindow?.print();
-      setTimeout(() => { document.body.removeChild(iframe); URL.revokeObjectURL(blobUrl); }, 2000);
-    };
-  };
 
   const currentImg = images[idx];
   const currentIsPdf = currentImg?.mimeType === 'application/pdf' || currentImg?.path?.toLowerCase().endsWith('.pdf');
@@ -806,37 +892,54 @@ export function DocRowGallery({ images }: { images: RequestImage[] }) {
           {...swipe}
         >
           <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/60 to-transparent z-10">
-            <span className="text-white/80 text-sm font-medium">{idx + 1} / {images.length}</span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
-                onClick={printCurrent}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
+                onClick={() => openFileInNewWindow(
+                  `${API_URL}/uploads/${currentImg.path}`,
+                  currentImg.rotation ?? 0,
+                  currentImg.mimeType,
+                )}
+                title="Отвори в нов прозорец"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors"
               >
-                🖨️ Печат
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Нов прозорец</span>
               </button>
-              <button type="button" onClick={closeGallery} className="text-white/80 hover:text-white">
-                <X className="h-5 w-5" />
+              <button
+                type="button"
+                onClick={() => printFile(
+                  `${API_URL}/uploads/${currentImg.path}`,
+                  currentImg.rotation ?? 0,
+                  currentImg.mimeType,
+                )}
+                title="Печат"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Печат</span>
               </button>
+              {!currentIsPdf && (
+                <RotateButtons onRotate={handleRotate} busy={rotateBusy} />
+              )}
+              <span className="text-white/80 text-sm font-medium ml-2">{idx + 1} / {images.length}</span>
             </div>
+            <button type="button" onClick={closeGallery} className="text-white/80 hover:text-white">
+              <X className="h-5 w-5" />
+            </button>
           </div>
           {currentIsPdf ? (
-            <div className="flex flex-col items-center justify-center gap-4" onClick={(e) => e.stopPropagation()}>
-              <span className="text-8xl">📄</span>
-              <p className="text-white/80 text-sm">{currentImg.originalName}</p>
-              <a
-                href={`${API_URL}/uploads/${currentImg.path}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 rounded-md bg-white/10 hover:bg-white/20 text-white text-sm transition-colors"
-              >
-                Отвори PDF
-              </a>
-            </div>
+            <iframe
+              src={`${API_URL}/uploads/${currentImg.path}`}
+              title={currentImg.originalName}
+              className="w-[90vw] h-[85vh] bg-white rounded shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
           ) : (
             <ZoomableImage
               src={`${API_URL}/uploads/${currentImg.path}`}
               alt={currentImg.originalName}
+              rotation={currentImg.rotation ?? 0}
             />
           )}
           {images.length > 1 && (
@@ -878,10 +981,14 @@ export function DocRowGallery({ images }: { images: RequestImage[] }) {
 
 // ── Image gallery ────────────────────────────────────────────────────────────
 
-function ImageGallery({ images, onDelete }: { images: RequestImage[]; onDelete?: (id: string) => void }) {
+function ImageGallery({ images: initialImages, onDelete }: { images: RequestImage[]; onDelete?: (id: string) => void }) {
   const [selected, setSelected] = useState(0);
   const [lightbox, setLightbox] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState(0);
+  const [images, setImages] = useState(initialImages);
+  const [rotateBusy, setRotateBusy] = useState(false);
+
+  useEffect(() => { setImages(initialImages); }, [initialImages]);
 
   // Keep selected in bounds if images change
   const safeSelected = Math.min(selected, images.length - 1);
@@ -891,6 +998,22 @@ function ImageGallery({ images, onDelete }: { images: RequestImage[]; onDelete?:
   const prev = useCallback(() => setLightboxIdx((i) => (i - 1 + images.length) % images.length), [images.length]);
   const next = useCallback(() => setLightboxIdx((i) => (i + 1) % images.length), [images.length]);
   const swipe = useSwipe(next, prev);
+
+  const handleRotate = async (delta: -90 | 90) => {
+    const current = images[lightboxIdx];
+    if (!current) return;
+    const previousRotation = current.rotation ?? 0;
+    const newRotation = ((previousRotation + delta) % 360 + 360) % 360;
+    setImages((arr) => arr.map((img, i) => (i === lightboxIdx ? { ...img, rotation: newRotation } : img)));
+    setRotateBusy(true);
+    try {
+      await apiClient.patch(`/requests/images/${current.id}/rotation`, { rotation: newRotation });
+    } catch {
+      setImages((arr) => arr.map((img, i) => (i === lightboxIdx ? { ...img, rotation: previousRotation } : img)));
+    } finally {
+      setRotateBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!lightbox) return;
@@ -966,16 +1089,57 @@ function ImageGallery({ images, onDelete }: { images: RequestImage[]; onDelete?:
         >
           {/* Header */}
           <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/60 to-transparent z-10">
-            <span className="text-white/80 text-sm font-medium">{lightboxIdx + 1} / {images.length}</span>
+            <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => openFileInNewWindow(
+                  `${API_URL}/uploads/${images[lightboxIdx].path}`,
+                  images[lightboxIdx].rotation ?? 0,
+                  images[lightboxIdx].mimeType,
+                )}
+                title="Отвори в нов прозорец"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Нов прозорец</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => printFile(
+                  `${API_URL}/uploads/${images[lightboxIdx].path}`,
+                  images[lightboxIdx].rotation ?? 0,
+                  images[lightboxIdx].mimeType,
+                )}
+                title="Печат"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/25 text-white text-xs font-medium transition-colors"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Печат</span>
+              </button>
+              {!isPdf(images[lightboxIdx].path, images[lightboxIdx].mimeType) && (
+                <RotateButtons onRotate={handleRotate} busy={rotateBusy} />
+              )}
+              <span className="text-white/80 text-sm font-medium ml-2">{lightboxIdx + 1} / {images.length}</span>
+            </div>
             <button type="button" onClick={closeLightbox} className="text-white/80 hover:text-white">
               <X className="h-5 w-5" />
             </button>
           </div>
 
-          <ZoomableImage
-            src={`${API_URL}/uploads/${images[lightboxIdx].path}`}
-            alt={images[lightboxIdx].originalName}
-          />
+          {isPdf(images[lightboxIdx].path, images[lightboxIdx].mimeType) ? (
+            <iframe
+              src={`${API_URL}/uploads/${images[lightboxIdx].path}`}
+              title={images[lightboxIdx].originalName}
+              className="w-[90vw] h-[85vh] bg-white rounded shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <ZoomableImage
+              src={`${API_URL}/uploads/${images[lightboxIdx].path}`}
+              alt={images[lightboxIdx].originalName}
+              rotation={images[lightboxIdx].rotation ?? 0}
+            />
+          )}
 
           {/* Arrows */}
           {images.length > 1 && (

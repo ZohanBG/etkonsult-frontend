@@ -63,8 +63,8 @@ export function VehicleForm({ onSuccess }: VehicleFormProps) {
 
     if (!vehicleData.registrationNumber.trim()) {
       newErrors.registrationNumber = 'Регистрационният номер е задължителен';
-    } else if (!/^[A-ZА-Я]{1,2}\d{4}[A-ZА-Я]{2}$/i.test(vehicleData.registrationNumber)) {
-      newErrors.registrationNumber = 'Невалиден формат (пример: СА1234АВ)';
+    } else if (!/^(?:[A-ZА-Я]{1,2}\d{4}[A-ZА-Я]{1,2}|[A-ZА-Я]{2}\d{3,7})$/i.test(vehicleData.registrationNumber)) {
+      newErrors.registrationNumber = 'Невалиден формат (пример: СА1234АВ — кола, СА1234А — мотор, СА12345 — трактор)';
     }
 
     if (!vehicleData.engineCapacity.trim()) {
